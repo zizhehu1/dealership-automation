@@ -1,5 +1,7 @@
 from playwright.sync_api import sync_playwright
+
 from modal import open_inquiry_form
+from fill import fill_test_form
 
 
 def test_submission():
@@ -19,26 +21,21 @@ def test_submission():
                 print("FAILED: Form not found.")
                 return
 
-            # Local synthetic test data only
-            form.locator('[name="firstName"]').fill("Test")
-            form.locator('[name="lastName"]').fill("Lead")
-            form.locator('[name="email"]').fill(
-                "test@example.com"
-            )
-            form.locator('[name="phone"]').fill(
-                "202-555-0100"
-            )
+            fill_test_form(form)
 
             print("All fields filled.")
 
             with page.expect_response(
                 lambda r:
                     r.url == "http://127.0.0.1:8000/submit"
-                    and r.request.method == "POST"
+                    and r.request.method == "POST",
+                timeout=10000
             ) as response_info:
 
                 form.get_by_role(
-                    "button", name="Submit", exact=True
+                    "button",
+                    name="Submit",
+                    exact=True
                 ).click()
 
             response = response_info.value
