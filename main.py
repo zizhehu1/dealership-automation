@@ -1,7 +1,9 @@
-
 import argparse
+
 from playwright.sync_api import sync_playwright
+
 from inventory import find_inventory
+from vehicle import find_vehicle, extract_vin
 
 
 def run(url):
@@ -21,44 +23,56 @@ def run(url):
                 timeout=30000
             )
 
-            print(f"Title: {page.title()}")
-
-            if response:
-                print(f"HTTP status: {response.status}")
+            print(f"Homepage title: {page.title()}")
 
             if response and response.status >= 400:
-                print("FAILED: Homepage access error.")
+                print(f"FAILED: HTTP {response.status}")
                 return
 
-            # Find the new vehicle inventory page
             inventory_url = find_inventory(page)
 
-            if inventory_url is None:
-
-                print("FAILED: Inventory page not found.")
+            if not inventory_url:
+                print("FAILED: Inventory not found.")
                 return
 
             print(f"\nSelected inventory: {inventory_url}")
 
-            # Open the inventory page
             response = page.goto(
                 inventory_url,
                 wait_until="domcontentloaded",
                 timeout=30000
             )
 
+            if response and response.status >= 400:
+                print(f"FAILED: HTTP {response.status}")
+                return
+
             print(f"Inventory title: {page.title()}")
-            print(f"Inventory URL: {page.url}")
 
-            if response:
+            # Find a vehicle detail page
+            vehicle_url = find_vehicle(page)
 
-                print(f"HTTP status: {response.status}")
+            if not vehicle_url:
+                print("FAILED: Vehicle not found.")
+                return
 
-                if response.status >= 400:
-                    print("FAILED: Inventory access error.")
-                    return
+            print(f"\nSelected vehicle: {vehicle_url}")
 
-            print("Inventory candidate opened.")
+            response = page.goto(
+                vehicle_url,
+                wait_until="domcontentloaded",
+                timeout=30000
+            )
+
+            if response and response.status >= 400:
+                print(f"FAILED: HTTP {response.status}")
+                return
+
+            print(f"Vehicle title: {page.title()}")
+            print(f"Vehicle URL: {page.url}")
+            print(f"Vehicle VIN: {extract_vin(page.url)}")
+
+            print("Vehicle candidate opened.")
 
         except Exception as error:
 
@@ -88,4 +102,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
