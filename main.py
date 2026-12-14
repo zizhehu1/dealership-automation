@@ -29,7 +29,12 @@ def run(url):
             print(f"Homepage title: {page.title()}")
 
             if response and response.status >= 400:
-                print(f"FAILED: HTTP {response.status}")
+                result = (
+                    "BLOCKED"
+                    if response.status in (401, 403, 429)
+                    else "FAILED"
+                )
+                print(f"FINAL RESULT: {result} | HTTP {response.status}")
                 return
 
             inventory_url = find_inventory(page)
@@ -47,7 +52,12 @@ def run(url):
             )
 
             if response and response.status >= 400:
-                print(f"FAILED: HTTP {response.status}")
+                result = (
+                    "BLOCKED"
+                    if response.status in (401, 403, 429)
+                    else "FAILED"
+                )
+                print(f"FINAL RESULT: {result} | HTTP {response.status}")
                 return
 
             print(f"Inventory title: {page.title()}")
@@ -68,7 +78,12 @@ def run(url):
             )
 
             if response and response.status >= 400:
-                print(f"FAILED: HTTP {response.status}")
+                result = (
+                    "BLOCKED"
+                    if response.status in (401, 403, 429)
+                    else "FAILED"
+                )
+                print(f"FINAL RESULT: {result} | HTTP {response.status}")
                 return
 
             print(f"Vehicle title: {page.title()}")

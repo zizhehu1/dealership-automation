@@ -1,6 +1,6 @@
 
 import re
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, parse_qs
 
 
 def extract_links(page):
@@ -74,9 +74,43 @@ def score_inventory_link(link):
         if word in text or word in path:
             score -= 100
 
+    # Analyze vehicle condition in query parameters
+    query = parse_qs(parsed.query.lower())
+
+    condition_keys = [
+        "tp",
+        "type",
+        "condition",
+        "vehicletype",
+        "vehiclecondition"
+    ]
+
+    conditions = {
+        value.strip("/")
+        for key in condition_keys
+        for value in query.get(key, [])
+    }
+
+    is_search_page = any(
+        word in path
+        for word in ("search", "inventory", "vehicles")
+    )
+
+    if is_search_page:
+
+        if "new" in conditions:
+            score += 60
+
+        if conditions.intersection(
+            {"used", "preowned", "pre-owned", "certified"}
+        ):
+            score -= 100
+
     # Prefer unfiltered inventory pages
-    if parsed.query:
-        score -= 15
+    # Penalize additional inventory filters
+    extra_filters = set(query) - set(condition_keys)
+
+    score -= 25 * len(extra_filters)
 
     return score
 
