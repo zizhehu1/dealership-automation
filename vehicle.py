@@ -94,8 +94,34 @@ def collect_candidates(page):
             if parsed.hostname != hostname:
                 continue
 
+            # Normalize recognized vehicle detail URLs
             if parsed.fragment:
-                continue
+
+                if (
+                    parsed.path.lower().startswith("/viewdetails/new/")
+                    and extract_vin(parsed.path)
+                    and parsed.fragment.lower() == "transact"
+                ):
+
+                    from urllib.parse import parse_qs
+
+                    query = parse_qs(parsed.query)
+
+                    if not set(query).issubset({"type", "term"}):
+                        continue
+
+                    parsed = parsed._replace(
+                        query="",
+                        fragment=""
+                    )
+
+                    link = {
+                        **link,
+                        "url": parsed.geturl()
+                    }
+
+                else:
+                    continue
 
             if link["url"] == page.url:
                 continue
