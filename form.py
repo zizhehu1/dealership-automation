@@ -30,7 +30,14 @@ def classify_field(field):
     if "phone" in text or "mobile" in text or kind == "tel":
         return "phone"
 
-    if "zipcode" in text or "postalcode" in text:
+    if (
+        "zipcode" in text
+        or "postalcode" in text
+        or any(
+            normalize(field.get(key, "")) == "zip"
+            for key in ("name", "id", "label", "placeholder")
+        )
+    ):
         return "zip"
 
     if "comment" in text or "message" in text:

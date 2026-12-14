@@ -34,7 +34,9 @@ def fill_test_form(form):
                 name: e.name || "",
                 id: e.id || "",
                 type: e.type || "",
-                placeholder: e.placeholder || ""
+                placeholder: e.placeholder || "",
+                label: Array.from(e.labels || [])
+                    .map(l => l.textContent.trim()).join(" ")
             })
         """)
 
