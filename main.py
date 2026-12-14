@@ -1,4 +1,5 @@
 import argparse
+from form import inspect_forms
 
 from playwright.sync_api import sync_playwright
 
@@ -73,6 +74,8 @@ def run(url):
             print(f"Vehicle VIN: {extract_vin(page.url)}")
 
             print("Vehicle candidate opened.")
+            page.wait_for_timeout(3000)
+            inspect_forms(page)
 
         except Exception as error:
 
