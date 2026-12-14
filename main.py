@@ -1,5 +1,6 @@
 import argparse
 from form import inspect_forms
+from modal import open_inquiry_form
 
 from playwright.sync_api import sync_playwright
 
@@ -75,7 +76,10 @@ def run(url):
 
             print("Vehicle candidate opened.")
             page.wait_for_timeout(3000)
-            inspect_forms(page)
+            candidates = inspect_forms(page)
+            form = open_inquiry_form(page, candidates)
+            if form is not None:
+                print("FORM OPENED SUCCESSFULLY.")
 
         except Exception as error:
 
