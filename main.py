@@ -1,48 +1,79 @@
 
 import argparse
 from playwright.sync_api import sync_playwright
+from inventory import find_inventory
 
 
-def open_website(url):
+def run(url):
 
     with sync_playwright() as p:
 
         browser = p.chromium.launch(headless=False)
         page = browser.new_page()
 
-        print(f"Opening: {url}")
+        try:
 
-        response = page.goto(
-            url,
-            wait_until="domcontentloaded",
-            timeout=30000
-        )
+            print(f"Opening homepage: {url}")
 
-        print(f"Title: {page.title()}")
-        print(f"Final URL: {page.url}")
+            response = page.goto(
+                url,
+                wait_until="domcontentloaded",
+                timeout=30000
+            )
 
-        if response:
-            print(f"HTTP status: {response.status}")
+            print(f"Title: {page.title()}")
 
-        links = page.locator("a[href]").evaluate_all("""
-            elements => elements.map(a => ({
-                text: a.innerText.trim(),
-                url: a.href
-            }))
-        """)
+            if response:
+                print(f"HTTP status: {response.status}")
 
-        print(f"Total links: {len(links)}")
+            if response and response.status >= 400:
+                print("FAILED: Homepage access error.")
+                return
 
-        for link in links:
-            if link["text"]:
-                print(f'{link["text"]} -> {link["url"]}')
+            # Find the new vehicle inventory page
+            inventory_url = find_inventory(page)
 
-        browser.close()
+            if inventory_url is None:
+
+                print("FAILED: Inventory page not found.")
+                return
+
+            print(f"\nSelected inventory: {inventory_url}")
+
+            # Open the inventory page
+            response = page.goto(
+                inventory_url,
+                wait_until="domcontentloaded",
+                timeout=30000
+            )
+
+            print(f"Inventory title: {page.title()}")
+            print(f"Inventory URL: {page.url}")
+
+            if response:
+
+                print(f"HTTP status: {response.status}")
+
+                if response.status >= 400:
+                    print("FAILED: Inventory access error.")
+                    return
+
+            print("Inventory candidate opened.")
+
+        except Exception as error:
+
+            print(f"FAILED: {error}")
+
+        finally:
+
+            browser.close()
 
 
 def main():
 
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="Dealership automation tool"
+    )
 
     parser.add_argument(
         "--url",
@@ -52,7 +83,7 @@ def main():
 
     args = parser.parse_args()
 
-    open_website(args.url)
+    run(args.url)
 
 
 if __name__ == "__main__":
