@@ -7,11 +7,16 @@ def normalize(text):
 
 def classify_field(field):
 
-    text = normalize(
-        field["name"] + " " +
-        field["id"] + " " +
-        field["placeholder"]
-    )
+    text = normalize(" ".join(
+        field.get(key, "")
+        for key in ("name", "id", "placeholder", "label")
+    ))
+
+    kind = field.get("type", "")
+
+    if kind in ("hidden", "checkbox", "radio",
+                "submit", "button", "select-one"):
+        return None
 
     if "firstname" in text or "fname" in text:
         return "first_name"
@@ -19,10 +24,10 @@ def classify_field(field):
     if "lastname" in text or "lname" in text:
         return "last_name"
 
-    if "email" in text:
+    if "email" in text or kind == "email":
         return "email"
 
-    if "phone" in text or "mobile" in text:
+    if "phone" in text or "mobile" in text or kind == "tel":
         return "phone"
 
     if "zipcode" in text or "postalcode" in text:
@@ -60,10 +65,28 @@ def inspect_forms(page):
                             name: e.name || "",
                             id: e.id || "",
                             type: e.type || "",
-                            placeholder: e.placeholder || ""
+                            placeholder: e.placeholder || "",
+                label: Array.from(e.labels || [])
+                    .map(l => l.textContent.trim()).join(" ")
                         }))
                     })
                 """)
+
+                print("\\nInspecting form:", data["id"])
+
+                for field in data["fields"]:
+                    if field["type"] != "hidden":
+                        print("RAW FIELD:", field)
+
+                labels = form.locator("label").evaluate_all("""
+                    elements => elements.map(e => ({
+                        text: e.textContent.trim(),
+                        target: e.htmlFor
+                    }))
+                """)
+
+                for label in labels:
+                    print("RAW LABEL:", label)
 
                 mapped = {}
 

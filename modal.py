@@ -34,7 +34,9 @@ def find_visible_forms(page):
                         name: e.name || "",
                         id: e.id || "",
                         type: e.type || "",
-                        placeholder: e.placeholder || ""
+                        placeholder: e.placeholder || "",
+                label: Array.from(e.labels || [])
+                    .map(l => l.textContent.trim()).join(" ")
                     }))
                 """)
 
@@ -110,6 +112,8 @@ def open_inquiry_form(page, candidates):
         r"^confirm availability",
         r"^check availability",
         r"^request pricing",
+        r"^get (?:the )?[\w -]+ price$",
+        r"^get (?:your )?e[- ]?price$",
         r"^request information",
         r"^get more information",
         r"^get today's price"
@@ -166,6 +170,44 @@ def open_inquiry_form(page, candidates):
 
             print("FAILED: Suitable visible form not found.")
             return None
+
+    print("\\nAvailable visible buttons and controls:")
+
+    for frame in page.frames:
+
+        try:
+
+            controls = frame.locator(
+                "button:visible, "
+                "a:visible, "
+                "[role='button']:visible, "
+                "input[type='button']:visible"
+            ).evaluate_all("""
+                elements => elements.map(e => ({
+                    tag: e.tagName,
+                    text: (
+                        e.innerText ||
+                        e.value ||
+                        e.getAttribute("aria-label") ||
+                        ""
+                    ).trim(),
+                    id: e.id || ""
+                }))
+            """)
+
+            for item in controls:
+
+                if item["text"]:
+
+                    print(
+                        item["tag"],
+                        "|", item["text"],
+                        "| ID:", item["id"]
+                    )
+
+        except Exception as error:
+
+            print(f"Inspection error: {error}")
 
     print("FAILED: Inquiry button not found.")
 
