@@ -1,0 +1,374 @@
+import os
+import re
+import time
+
+from pathlib import Path
+from urllib.parse import urlparse, unquote_plus
+
+from form import classify_field
+from confirmation import classify_confirmation
+
+
+SITES = {
+    "www.oakbrooktoyota.com": {
+        "frames": {"plugin.tradepending.com",
+                   "www.oakbrooktoyota.com"},
+        "trigger": "Request Pricing Details"
+    },
+    "www.elmhurstbmw.com": {
+        "frames": {"www.elmhurstbmw.com"},
+        "trigger": "Get the McGrath Price"
+    },
+    "www.mercedesbenzorlandpark.com": {
+        "frames": {"www.mercedesbenzorlandpark.com"},
+        "trigger": "Request More Info"
+    },
+    "www.marinochevrolet.com": {
+        "frames": {"www.marinochevrolet.com"},
+        "trigger": "Confirm Availability"
+    },
+    "www.berwynkia.com": {
+        "frames": {"www.berwynkia.com"},
+        "trigger": "Confirm Availability"
+    }
+}
+
+
+def live_allowed(url):
+
+    parsed = urlparse(url)
+
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname in SITES
+        and parsed.username is None
+        and parsed.password is None
+        and parsed.port in (None, 443)
+    )
+
+
+def snapshot(page, frame):
+
+    texts = []
+
+    for current in [page.main_frame, frame]:
+
+        try:
+            if not current.is_detached():
+                texts.append(
+                    current.locator("body").inner_text(
+                        timeout=1500
+                    )
+                )
+        except Exception:
+            pass
+
+    return "\n".join(texts)
+
+
+def submit_live(page, form, homepage, audit):
+
+    if not live_allowed(homepage):
+        return "BLOCKED"
+
+    host = urlparse(homepage).hostname
+    config = SITES[host]
+
+    if urlparse(page.url).hostname != host:
+        return "BLOCKED"
+
+    if urlparse(page.url).scheme != "https":
+        return "BLOCKED"
+
+    if audit.get("trigger") != config["trigger"]:
+        print("Inquiry purpose not verified.")
+        return "BLOCKED"
+
+    handle = form.element_handle(timeout=5000)
+
+    if handle is None:
+        return "FAILED"
+
+    frame = handle.owner_frame()
+
+    if frame is None:
+        return "FAILED"
+
+    frame_url = urlparse(frame.url)
+
+    if (
+        frame_url.scheme != "https"
+        or frame_url.hostname not in config["frames"]
+    ):
+        return "BLOCKED"
+
+    email = os.environ.get("DEALER_TEST_EMAIL", "").strip()
+
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        print("Set an authorized DEALER_TEST_EMAIL first.")
+        return "FAILED"
+
+    data = {
+        "first_name": "Test",
+        "last_name": "Lead",
+        "email": email,
+        "phone": os.environ["DEALER_TEST_PHONE"],
+        "comments": (
+            "Authorized automation test. Please disregard."
+        ),
+        "zip": os.environ.get("DEALER_TEST_ZIP", "")
+    }
+
+    fields = form.locator(
+        "input:visible, textarea:visible"
+    )
+
+    mapped = {}
+
+    for i in range(fields.count()):
+
+        field = fields.nth(i)
+
+        info = field.evaluate("""
+            e => ({
+                name: e.name || "",
+                id: e.id || "",
+                type: e.type || "",
+                placeholder: e.placeholder || "",
+                label: Array.from(e.labels || [])
+                    .map(l => l.textContent.trim()).join(" ")
+            })
+        """)
+
+        if info["type"] not in (
+            "text", "email", "tel", "textarea", "number"
+        ):
+            continue
+
+        category = classify_field(info)
+
+        if category not in data:
+            continue
+
+        if not field.is_editable():
+            continue
+
+        if category in mapped:
+            print("Ambiguous field:", category)
+            return "FAILED"
+
+        mapped[category] = field
+
+    required = {
+        "first_name", "last_name", "email", "phone"
+    }
+
+    if not required.issubset(mapped):
+        print("Missing contact fields.")
+        return "FAILED"
+
+    consent = form.locator(
+        'input[type="checkbox"]:visible'
+    )
+
+    for i in range(consent.count()):
+
+        checkbox = consent.nth(i)
+
+        if (
+            checkbox.get_attribute("required") is not None
+            or checkbox.get_attribute("aria-required") == "true"
+        ):
+            print("Required consent detected.")
+            return "BLOCKED"
+
+        if checkbox.is_checked():
+
+            if (
+                host == "www.oakbrooktoyota.com"
+                and checkbox.get_attribute("id") == "optin-checkbox"
+                and checkbox.get_attribute("name") == "optin"
+            ):
+                if os.environ.get(
+                    "DEALER_TEST_CARRIER_AUTHORIZED"
+                ) != "yes":
+                    print("Carrier disclosure authorization required.")
+                    return "BLOCKED"
+
+                checkbox.uncheck(timeout=5000)
+
+                if checkbox.is_checked():
+                    print("Unable to opt out.")
+                    return "BLOCKED"
+
+                print("Optional marketing consent disabled.")
+
+            else:
+                print("Unknown consent requires review.")
+                return "BLOCKED"
+
+    submit = form.get_by_role(
+        "button",
+        name=re.compile(
+            r"^(submit|submit inquiry|submit request|"
+            r"send message|send request|get quote|"
+            r"confirm availability|check availability|"
+            r"request information|request more info)$",
+            re.I
+        )
+    )
+
+    if submit.count() != 1 or not submit.is_visible():
+        print("Submit control not verified.")
+        return "FAILED"
+
+    # Prevent duplicate live test attempts.
+    attempts = Path("live_attempts")
+    attempts.mkdir(exist_ok=True)
+
+    marker = attempts / (host + ".attempt")
+
+    try:
+        with marker.open("x") as f:
+            f.write("Live test attempt initiated.\n")
+    except FileExistsError:
+        print("Previous live attempt exists. Stopping.")
+        return "BLOCKED"
+
+    for category, field in mapped.items():
+
+        if data[category]:
+            field.fill(data[category])
+            print("Filled:", category)
+
+    def diagnostic_lines():
+        lines = set()
+
+        for current in page.frames:
+            try:
+                domain = urlparse(current.url).hostname
+
+                if domain not in config["frames"]:
+                    continue
+
+                body = current.locator("body").inner_text(
+                    timeout=1500
+                )
+
+                for line in body.splitlines():
+                    line = line.strip()
+
+                    if re.search(
+                        r"thank|success|received|submitted|"
+                        r"confirm|error|invalid|verify|"
+                        r"verification|failed|required|"
+                        r"contact|request",
+                        line,
+                        re.I
+                    ):
+                        line = line.replace(email, "[EMAIL]")
+                        line = re.sub(
+                            r"\\b\\d{3}[-. ]?\\d{3}[-. ]?\\d{4}\\b",
+                            "[PHONE]",
+                            line
+                        )
+                        lines.add(line[:300])
+
+            except Exception:
+                continue
+
+        return lines
+
+    before = snapshot(page, frame)
+    before_lines = diagnostic_lines()
+
+    responses = []
+
+    def observe_response(response):
+
+        try:
+            request = response.request
+            target = urlparse(response.url)
+
+            if request.method != "POST":
+                return
+
+            if target.scheme != "https":
+                return
+
+            if target.hostname not in config["frames"]:
+                return
+
+            if request.frame not in (
+                frame, page.main_frame
+            ):
+                return
+
+            body = unquote_plus(
+                request.post_data or ""
+            ).lower()
+
+            if email.lower() not in body:
+                return
+
+            responses.append(response.status)
+
+            print("Matching POST status:", response.status)
+
+        except Exception:
+            pass
+
+    page.on("response", observe_response)
+
+    print("Submitting authorized test inquiry once.")
+
+    try:
+        submit.click(timeout=5000)
+    except Exception as error:
+        print("SUBMISSION ERROR TYPE:", type(error).__name__)
+
+        message = str(error)
+        for key in ("DEALER_TEST_EMAIL", "DEALER_TEST_PHONE"):
+            value = os.environ.get(key)
+            if value:
+                message = message.replace(value, "[REDACTED]")
+
+        print("SUBMISSION ERROR:", message)
+        print("Observed POST responses:", responses)
+        print("Submission state uncertain.")
+        marker.write_text("UNCONFIRMED" + chr(10))
+        return "UNCONFIRMED"
+
+    start = time.monotonic()
+
+    while time.monotonic() - start < 20:
+
+        page.wait_for_timeout(500)
+
+        after = snapshot(page, frame)
+
+        if responses:
+
+            status = responses[-1]
+
+            result = classify_confirmation(
+                status, before, after
+            )
+
+            if result != "UNCONFIRMED":
+                marker.write_text(result + "\n")
+                return result
+
+    print("POST-SUBMISSION DIAGNOSTICS")
+
+    new_lines = diagnostic_lines() - before_lines
+
+    for line in sorted(new_lines)[:30]:
+        print("NEW TEXT:", line)
+
+    if not new_lines:
+        print("No new relevant text detected.")
+
+    marker.write_text("UNCONFIRMED\n")
+
+    return "UNCONFIRMED"

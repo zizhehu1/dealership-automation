@@ -106,7 +106,7 @@ def wait_for_visible_form(page, timeout=15):
     return None
 
 
-def open_inquiry_form(page, candidates):
+def open_inquiry_form(page, candidates, audit=None):
 
     patterns = [
         r"^confirm availability",
@@ -227,6 +227,34 @@ def open_inquiry_form(page, candidates):
             form = wait_for_visible_form(page)
 
             if form is not None:
+
+                if audit is not None:
+                    audit["trigger"] = text
+
+                checkboxes = form.locator(
+                    'input[type="checkbox"]:visible'
+                ).evaluate_all("""
+                    elements => elements.map(e => ({
+                        name: e.name,
+                        id: e.id,
+                        required: e.required,
+                        aria_required: e.getAttribute("aria-required"),
+                        checked: e.checked,
+                        surrounding_text: e.parentElement
+                            ?.parentElement?.innerText || "", 
+                        label: Array.from(e.labels || [])
+                            .map(l => l.textContent.trim()).join(" ")
+                    }))
+                """)
+
+                for checkbox in checkboxes:
+                    print("CONSENT:", checkbox)
+
+                print("FORM CONTEXT START")
+                print(form.evaluate(
+                    "e => e.ownerDocument.body.innerText"
+                ))
+                print("FORM CONTEXT END")
 
                 print("Visible contact form discovered.")
                 return form

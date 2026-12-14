@@ -9,6 +9,7 @@ from vehicle import find_vehicle, extract_vin
 from form import inspect_forms
 from modal import open_inquiry_form
 from submission import submit_local_inquiry
+from live_submission import submit_live, live_allowed
 
 
 EXIT_CODES = {
@@ -56,11 +57,15 @@ def check_response(response):
     return None
 
 
-def run(url, headless=False):
+def run(url, headless=False, submit=False):
 
     if not valid_url(url):
         print("Invalid homepage URL.")
         return "INVALID_URL"
+
+    if submit and not live_allowed(url):
+        print("Website not supported for live testing.")
+        return "BLOCKED"
 
     with sync_playwright() as p:
 
@@ -140,7 +145,10 @@ def run(url, headless=False):
 
             candidates = inspect_forms(page)
 
-            form = open_inquiry_form(page, candidates)
+            audit = {}
+            form = open_inquiry_form(
+                page, candidates, audit=audit
+            )
 
             if form is None:
 
@@ -156,6 +164,11 @@ def run(url, headless=False):
             ):
 
                 return submit_local_inquiry(page, form)
+
+            if submit:
+                return submit_live(
+                    page, form, url, audit
+                )
 
             return "NAVIGATION_ONLY"
 
@@ -187,12 +200,18 @@ def main():
         help="Run without a visible browser window"
     )
 
+    parser.add_argument(
+        "--submit",
+        action="store_true",
+        help="Submit an authorized live test inquiry"
+    )
+
     args = parser.parse_args()
 
     start = time.monotonic()
 
     try:
-        result = run(args.url, args.headless)
+        result = run(args.url, args.headless, args.submit)
 
     except Exception as error:
         print(f"FAILED: {error}")
