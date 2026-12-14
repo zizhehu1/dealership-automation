@@ -1,19 +1,70 @@
 import argparse
-from submission import submit_local_inquiry
-from form import inspect_forms
-from modal import open_inquiry_form
+import time
 
+from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 from inventory import find_inventory
 from vehicle import find_vehicle, extract_vin
+from form import inspect_forms
+from modal import open_inquiry_form
+from submission import submit_local_inquiry
 
 
-def run(url):
+EXIT_CODES = {
+    "CONFIRMED": 0,
+    "NAVIGATION_ONLY": 0,
+    "FAILED": 1,
+    "INVALID_URL": 2,
+    "BLOCKED": 3,
+    "UNCONFIRMED": 4
+}
+
+LOCAL_ORIGIN = "http://127.0.0.1:8000"
+
+
+def valid_url(url):
+
+    try:
+        parsed = urlparse(url)
+
+        return (
+            parsed.scheme in ("http", "https")
+            and bool(parsed.hostname)
+            and not any(c.isspace() for c in url)
+        )
+
+    except ValueError:
+        return False
+
+
+def check_response(response):
+
+    if response is None:
+        return None
+
+    if response.status in (401, 403, 429):
+
+        print(f"HTTP access restriction: {response.status}")
+        return "BLOCKED"
+
+    if response.status >= 400:
+
+        print(f"HTTP error: {response.status}")
+        return "FAILED"
+
+    return None
+
+
+def run(url, headless=False):
+
+    if not valid_url(url):
+        print("Invalid homepage URL.")
+        return "INVALID_URL"
 
     with sync_playwright() as p:
 
-        browser = p.chromium.launch(headless=False)
+        browser = p.chromium.launch(headless=headless)
         page = browser.new_page()
 
         try:
@@ -28,22 +79,19 @@ def run(url):
 
             print(f"Homepage title: {page.title()}")
 
-            if response and response.status >= 400:
-                result = (
-                    "BLOCKED"
-                    if response.status in (401, 403, 429)
-                    else "FAILED"
-                )
-                print(f"FINAL RESULT: {result} | HTTP {response.status}")
-                return
+            error = check_response(response)
+
+            if error:
+                return error
 
             inventory_url = find_inventory(page)
 
             if not inventory_url:
-                print("FAILED: Inventory not found.")
-                return
 
-            print(f"\nSelected inventory: {inventory_url}")
+                print("FAILED: Inventory not found.")
+                return "FAILED"
+
+            print(f"Selected inventory: {inventory_url}")
 
             response = page.goto(
                 inventory_url,
@@ -51,25 +99,21 @@ def run(url):
                 timeout=30000
             )
 
-            if response and response.status >= 400:
-                result = (
-                    "BLOCKED"
-                    if response.status in (401, 403, 429)
-                    else "FAILED"
-                )
-                print(f"FINAL RESULT: {result} | HTTP {response.status}")
-                return
+            error = check_response(response)
+
+            if error:
+                return error
 
             print(f"Inventory title: {page.title()}")
 
-            # Find a vehicle detail page
             vehicle_url = find_vehicle(page)
 
             if not vehicle_url:
-                print("FAILED: Vehicle not found.")
-                return
 
-            print(f"\nSelected vehicle: {vehicle_url}")
+                print("FAILED: Vehicle not found.")
+                return "FAILED"
+
+            print(f"Selected vehicle: {vehicle_url}")
 
             response = page.goto(
                 vehicle_url,
@@ -77,43 +121,48 @@ def run(url):
                 timeout=30000
             )
 
-            if response and response.status >= 400:
-                result = (
-                    "BLOCKED"
-                    if response.status in (401, 403, 429)
-                    else "FAILED"
-                )
-                print(f"FINAL RESULT: {result} | HTTP {response.status}")
-                return
+            error = check_response(response)
+
+            if error:
+                return error
 
             print(f"Vehicle title: {page.title()}")
             print(f"Vehicle URL: {page.url}")
-            vin = extract_vin(page.url) or extract_vin(page.title())
+
+            vin = (
+                extract_vin(page.url)
+                or extract_vin(page.title())
+            )
+
             print(f"Vehicle VIN: {vin}")
 
-            print("Vehicle candidate opened.")
             page.wait_for_timeout(3000)
+
             candidates = inspect_forms(page)
+
             form = open_inquiry_form(page, candidates)
-            if form is not None:
-                print("FORM OPENED SUCCESSFULLY.")
 
-                if page.url.startswith(
-                    "http://127.0.0.1:8000/"
-                ):
+            if form is None:
 
-                    result = submit_local_inquiry(page, form)
+                print("FAILED: Inquiry form not verified.")
+                return "FAILED"
 
-                    print(f"FINAL RESULT: {result}")
+            print("FORM OPENED SUCCESSFULLY.")
 
-                else:
+            # Submission is restricted to the local fixture.
+            if (
+                url.startswith(LOCAL_ORIGIN + "/")
+                and page.url.startswith(LOCAL_ORIGIN + "/")
+            ):
 
-                    print("FINAL RESULT: NAVIGATION_ONLY")
+                return submit_local_inquiry(page, form)
 
+            return "NAVIGATION_ONLY"
 
         except Exception as error:
 
             print(f"FAILED: {error}")
+            return "FAILED"
 
         finally:
 
@@ -123,7 +172,7 @@ def run(url):
 def main():
 
     parser = argparse.ArgumentParser(
-        description="Dealership automation tool"
+        description="Deterministic dealership automation tool"
     )
 
     parser.add_argument(
@@ -132,10 +181,30 @@ def main():
         help="Dealership homepage URL"
     )
 
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Run without a visible browser window"
+    )
+
     args = parser.parse_args()
 
-    run(args.url)
+    start = time.monotonic()
+
+    try:
+        result = run(args.url, args.headless)
+
+    except Exception as error:
+        print(f"FAILED: {error}")
+        result = "FAILED"
+
+    elapsed = time.monotonic() - start
+
+    print(f"\nRuntime: {elapsed:.2f} seconds")
+    print(f"FINAL RESULT: {result}")
+
+    return EXIT_CODES.get(result, 1)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
