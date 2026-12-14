@@ -112,6 +112,7 @@ def open_inquiry_form(page, candidates):
         r"^confirm availability",
         r"^check availability",
         r"^request pricing",
+        r"^get (?:the )?out[- ]the[- ]door price$",
         r"^get (?:the )?[\w -]+ price$",
         r"^get (?:your )?e[- ]?price$",
         r"^request (?:more )?info(?:rmation)?",
@@ -133,6 +134,28 @@ def open_inquiry_form(page, candidates):
             "button",
             name=re.compile(pattern, re.I)
         )
+
+        if (
+            buttons.count() == 0
+            and pattern == r"^get (?:the )?out[- ]the[- ]door price$"
+        ):
+            buttons = page.get_by_role(
+                "link",
+                name=re.compile(pattern, re.I)
+            )
+
+        # Fallback for JavaScript-driven inquiry anchors
+        if (
+            buttons.count() == 0
+            and pattern == r"^get (?:the )?out[- ]the[- ]door price$"
+        ):
+            buttons = page.locator(
+                "a:not([href]):visible"
+            ).filter(
+                has_text=re.compile(pattern, re.I)
+            )
+
+            print(f"HTML anchor matches: {buttons.count()}")
 
         for i in range(buttons.count()):
 
@@ -167,6 +190,40 @@ def open_inquiry_form(page, candidates):
 
                 print("Visible contact form discovered.")
                 return form
+
+            print("POST-CLICK DIAGNOSTICS")
+            print("Browser pages:", len(page.context.pages))
+
+            for current in page.context.pages:
+
+                for frame in current.frames:
+
+                    try:
+
+                        fields = frame.locator(
+                            "input:visible, textarea:visible, select:visible"
+                        ).evaluate_all("""
+                            elements => elements.map(e => ({
+                                name: e.name || "",
+                                id: e.id || "",
+                                type: e.type || "",
+                                placeholder: e.placeholder || "",
+                                label: Array.from(e.labels || [])
+                                    .map(l => l.textContent.trim()).join(" "),
+                                inside_form: !!e.closest("form")
+                            }))
+                        """)
+
+                        if fields:
+
+                            print("Frame host:", urlparse(frame.url).hostname)
+                            print("Visible fields:", len(fields))
+
+                            for field in fields[:20]:
+                                print("VISIBLE FIELD:", field)
+
+                    except Exception as error:
+                        print("Inspection error:", error)
 
             print("FAILED: Suitable visible form not found.")
             return None
