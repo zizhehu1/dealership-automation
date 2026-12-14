@@ -60,6 +60,14 @@ def score_vehicle_link(link):
     if "new-" in path or "/new/" in path:
         score += 30
 
+    # Recognize vehicle detail URLs with opaque inventory IDs
+    if re.search(
+        r"^/new/[^/]+/(?:19|20)[0-9]{2}-[^/]+-[0-9a-f]{32}\.html?/?$",
+        path,
+        re.I
+    ):
+        score += 80
+
     return score
 
 

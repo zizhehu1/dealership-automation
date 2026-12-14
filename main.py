@@ -88,7 +88,8 @@ def run(url):
 
             print(f"Vehicle title: {page.title()}")
             print(f"Vehicle URL: {page.url}")
-            print(f"Vehicle VIN: {extract_vin(page.url)}")
+            vin = extract_vin(page.url) or extract_vin(page.title())
+            print(f"Vehicle VIN: {vin}")
 
             print("Vehicle candidate opened.")
             page.wait_for_timeout(3000)

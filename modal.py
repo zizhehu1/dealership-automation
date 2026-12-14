@@ -114,7 +114,7 @@ def open_inquiry_form(page, candidates):
         r"^request pricing",
         r"^get (?:the )?[\w -]+ price$",
         r"^get (?:your )?e[- ]?price$",
-        r"^request information",
+        r"^request (?:more )?info(?:rmation)?",
         r"^get more information",
         r"^get today's price"
     ]
