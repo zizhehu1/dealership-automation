@@ -125,8 +125,48 @@ def open_inquiry_form(page, candidates):
     if existing:
 
         print("Visible form already exists.")
+        for candidate in existing:
+
+            form = candidate["form"]
+            frame = candidate["frame"]
+
+            print("Existing form host:",
+                  urlparse(frame.url).hostname)
+
+            print("FORM TEXT:",
+                  form.inner_text()[:600])
+
+            print("FORM CONTEXT:", form.evaluate("""
+                e => {
+                    const container = e.closest(
+                        '[role="dialog"], section, article'
+                    ) || e.parentElement;
+
+                    return Array.from(
+                        container.querySelectorAll(
+                            'h1, h2, h3, h4'
+                        )
+                    ).map(x => x.innerText).join(" | ")
+                }
+            """)[:300])
+
+            print("FORM BUTTONS:", form.locator(
+                "button:visible, input[type='submit']:visible"
+            ).evaluate_all("""
+                elements => elements.map(
+                    e => e.innerText || e.value || ""
+                )
+            """))
+
         print("Inspect its purpose before continuing.")
         return None
+
+    link_patterns = {
+        r"^confirm availability",
+        r"^check availability",
+        r"^get (?:your )?e[- ]?price$",
+        r"^get (?:the )?out[- ]the[- ]door price$"
+    }
 
     for pattern in patterns:
 
@@ -137,7 +177,7 @@ def open_inquiry_form(page, candidates):
 
         if (
             buttons.count() == 0
-            and pattern == r"^get (?:the )?out[- ]the[- ]door price$"
+            and pattern in link_patterns
         ):
             buttons = page.get_by_role(
                 "link",
@@ -147,7 +187,7 @@ def open_inquiry_form(page, candidates):
         # Fallback for JavaScript-driven inquiry anchors
         if (
             buttons.count() == 0
-            and pattern == r"^get (?:the )?out[- ]the[- ]door price$"
+            and pattern in link_patterns
         ):
             buttons = page.locator(
                 "a:not([href]):visible"
