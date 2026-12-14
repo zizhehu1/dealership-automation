@@ -14,7 +14,30 @@ class MockDealer(BaseHTTPRequestHandler):
 
     def do_GET(self):
 
-        if self.path == "/":
+        if self.path == "/dealer":
+
+            self.send_html("""
+                <h1>Mock Dealership Homepage</h1>
+
+                <a href="/new-inventory">
+                    Search New Inventory
+                </a>
+            """)
+
+        elif self.path == "/new-inventory":
+
+            self.send_html("""
+                <h1>New Vehicle Inventory</h1>
+
+                <a href="/new/2027-demo-1ABCD23EF4GH56789">
+                    View Vehicle Details
+                </a>
+            """)
+
+        elif self.path in (
+            "/",
+            "/new/2027-demo-1ABCD23EF4GH56789"
+        ):
 
             self.send_html("""
                 <html>

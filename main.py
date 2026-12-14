@@ -1,4 +1,5 @@
 import argparse
+from submission import submit_local_inquiry
 from form import inspect_forms
 from modal import open_inquiry_form
 
@@ -80,6 +81,19 @@ def run(url):
             form = open_inquiry_form(page, candidates)
             if form is not None:
                 print("FORM OPENED SUCCESSFULLY.")
+
+                if page.url.startswith(
+                    "http://127.0.0.1:8000/"
+                ):
+
+                    result = submit_local_inquiry(page, form)
+
+                    print(f"FINAL RESULT: {result}")
+
+                else:
+
+                    print("FINAL RESULT: NAVIGATION_ONLY")
+
 
         except Exception as error:
 
