@@ -221,3 +221,22 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Python environment
+.venv/
+__pycache__/
+*.pyc
+
+# Debug and test logs
+*.log
+*_test*.txt
+*_debug*.txt
+*_links.txt
+form_rank.txt
+modal_final.txt
+
+# Backup files
+*.bak
+
+# macOS
+.DS_Store
