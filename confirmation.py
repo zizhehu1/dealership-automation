@@ -6,7 +6,9 @@ SUCCESS_PATTERNS = [
     r"thank you for contacting us",
     r"your (inquiry|request|message) has been received",
     r"your (inquiry|request|message) was successfully submitted",
-    r"your submission was successful"
+    r"your submission was successful",
+    r"your (inquiry|request|message) has been successfully submitted",
+    r"we have received your (inquiry|request|message)"
 ]
 
 ERROR_PATTERNS = [
@@ -19,41 +21,48 @@ ERROR_PATTERNS = [
 ]
 
 BLOCKED_PATTERNS = [
-    r"please complete the captcha",
+    r"please complete (?:the )?(?:re)?captcha",
     r"verify that you are human",
     r"access denied",
-    r"too many requests"
+    r"too many requests",
+    r"error with (?:the )?recaptcha",
+    r"(?:re)?captcha (?:validation|verification) failed"
 ]
+
+
+def normalize(text):
+    return " ".join(text.lower().split())
+
+
+def new_match(patterns, before, after):
+    return any(
+        re.search(pattern, after)
+        and not re.search(pattern, before)
+        for pattern in patterns
+    )
 
 
 def classify_confirmation(status, before, after):
 
-    before = " ".join(before.lower().split())
-    after = " ".join(after.lower().split())
+    before = normalize(before)
+    after = normalize(after)
 
     if status in (401, 403, 429):
         return "BLOCKED"
 
-    if status is None:
-        return "UNCONFIRMED"
+    if new_match(BLOCKED_PATTERNS, before, after):
+        return "BLOCKED"
 
-    if status >= 400:
+    if status is not None and status >= 400:
         return "FAILED"
 
-    for pattern in BLOCKED_PATTERNS:
-        if re.search(pattern, after):
-            return "BLOCKED"
+    if new_match(ERROR_PATTERNS, before, after):
+        return "FAILED"
 
-    for pattern in ERROR_PATTERNS:
-        if re.search(pattern, after):
-            return "FAILED"
+    if status is None or not 200 <= status < 300:
+        return "UNCONFIRMED"
 
-    for pattern in SUCCESS_PATTERNS:
-
-        new_match = re.search(pattern, after)
-        old_match = re.search(pattern, before)
-
-        if new_match and not old_match:
-            return "CONFIRMED"
+    if new_match(SUCCESS_PATTERNS, before, after):
+        return "CONFIRMED"
 
     return "UNCONFIRMED"

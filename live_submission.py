@@ -218,8 +218,74 @@ def submit_live(page, form, homepage, audit):
         )
     )
 
+    # Support a visible external submit button.
+    if (
+        host == "www.marinochevrolet.com"
+        and submit.count() <= 1
+        and (
+            submit.count() == 0
+            or not submit.is_visible()
+        )
+    ):
+        associated = form.evaluate("""
+            f => {
+                const modal = f.closest(
+                    "#modal__gform_10"
+                );
+
+                if (!modal || f.id !== "gform_10")
+                    return false;
+
+                const buttons = modal.querySelectorAll(
+                    "button#custom-submit-btn"
+                );
+
+                return (
+                    modal.querySelectorAll("form").length === 1
+                    && buttons.length === 1
+                    && buttons[0].type === "submit"
+                    && !buttons[0].disabled
+                    && buttons[0].innerText.trim()
+                        === "Check Availability"
+                );
+            }
+        """)
+
+        if associated:
+            external = frame.locator(
+                "#modal__gform_10 button#custom-submit-btn"
+            )
+
+            if (
+                external.count() == 1
+                and external.is_visible()
+                and external.is_enabled()
+            ):
+                submit = external
+                print("External submit control verified.")
+
     if submit.count() != 1 or not submit.is_visible():
         print("Submit control not verified.")
+        print("Matching submit controls:", submit.count())
+
+        controls = form.locator(
+            'button, input[type="submit"], '
+            'input[type="button"], [role="button"]'
+        ).evaluate_all("""
+            elements => elements.map(e => ({
+                tag: e.tagName,
+                id: e.id,
+                type: e.type,
+                text: e.innerText || "",
+                value: e.value || "",
+                disabled: e.disabled,
+                visible: e.getClientRects().length > 0
+            }))
+        """)
+
+        for control in controls:
+            print("SUBMIT CONTROL:", control)
+
         return "FAILED"
 
     # Prevent duplicate live test attempts.
@@ -313,6 +379,7 @@ def submit_live(page, form, homepage, audit):
 
             responses.append(response.status)
 
+            print("Response host:", target.hostname)
             print("Matching POST status:", response.status)
 
         except Exception:
@@ -323,6 +390,8 @@ def submit_live(page, form, homepage, audit):
     print("Submitting authorized test inquiry once.")
 
     try:
+        submit.click(trial=True, timeout=5000)
+        print("Submit button is actionable.")
         submit.click(timeout=5000)
     except Exception as error:
         print("SUBMISSION ERROR TYPE:", type(error).__name__)
@@ -347,6 +416,13 @@ def submit_live(page, form, homepage, audit):
 
         after = snapshot(page, frame)
 
+        if not responses:
+            result = classify_confirmation(None, before, after)
+
+            if result in ("BLOCKED", "FAILED"):
+                marker.write_text(result + chr(10))
+                return result
+
         if responses:
 
             status = responses[-1]
@@ -362,6 +438,21 @@ def submit_live(page, form, homepage, audit):
     print("POST-SUBMISSION DIAGNOSTICS")
 
     new_lines = diagnostic_lines() - before_lines
+
+    if any(
+        re.search(
+            r"error with (?:the )?recaptcha|"
+            r"captcha verification failed|"
+            r"please complete (?:the )?captcha",
+            line,
+            re.I
+        )
+        for line in new_lines
+    ):
+        print("BLOCKED: CAPTCHA validation failed.")
+        marker.write_text("BLOCKED" + chr(10))
+        return "BLOCKED"
+
 
     for line in sorted(new_lines)[:30]:
         print("NEW TEXT:", line)
