@@ -47,21 +47,44 @@ def live_allowed(url):
     )
 
 
-def snapshot(page, frame):
+def snapshot(page, frame, allowed_hosts):
 
     texts = []
+    original = urlparse(frame.url)
 
-    for current in [page.main_frame, frame]:
-
+    for current in page.frames:
         try:
-            if not current.is_detached():
-                texts.append(
-                    current.locator("body").inner_text(
-                        timeout=1500
-                    )
+            if current.is_detached():
+                continue
+
+            target = urlparse(current.url)
+
+            if (
+                target.scheme != "https"
+                or target.hostname not in allowed_hosts
+            ):
+                continue
+
+            # Include the original form frame or its replacement.
+            if (
+                current != page.main_frame
+                and current != frame
+                and (
+                    target.hostname != original.hostname
+                    or target.path != original.path
                 )
-        except Exception:
-            pass
+            ):
+                continue
+
+            text = current.locator("body").inner_text(
+                timeout=1500
+            )
+
+            if text not in texts:
+                texts.append(text)
+
+        except Exception as error:
+            print("Snapshot error:", type(error).__name__)
 
     return "\n".join(texts)
 
@@ -345,7 +368,7 @@ def submit_live(page, form, homepage, audit):
 
         return lines
 
-    before = snapshot(page, frame)
+    before = snapshot(page, frame, config["frames"])
     before_lines = diagnostic_lines()
 
     responses = []
@@ -414,7 +437,7 @@ def submit_live(page, form, homepage, audit):
 
         page.wait_for_timeout(500)
 
-        after = snapshot(page, frame)
+        after = snapshot(page, frame, config["frames"])
 
         if not responses:
             result = classify_confirmation(None, before, after)
