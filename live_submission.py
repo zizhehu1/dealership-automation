@@ -1,3 +1,4 @@
+from validation import validate_form
 import os
 import re
 import time
@@ -329,6 +330,17 @@ def submit_live(page, form, homepage, audit):
         if data[category]:
             field.fill(data[category])
             print("Filled:", category)
+
+    invalid_fields = validate_form(form)
+
+    if invalid_fields:
+        for field in invalid_fields:
+            print("INVALID FIELD:", field)
+
+        marker.write_text("FAILED_VALIDATION" + chr(10))
+        return "FAILED"
+
+    print("Native form validation passed.")
 
     def diagnostic_lines():
         lines = set()
