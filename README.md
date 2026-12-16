@@ -247,3 +247,34 @@ yet been demonstrated.
 ## Author
 
 Zizhe (James) Hu
+
+## Final Regression Testing
+
+All 18 unit and integration tests passed.
+
+Additional tests cover:
+- Dynamic iframe replacement
+- Blocked button interaction
+- Required field validation
+- CAPTCHA error classification
+- Confirmation detection
+
+The final local end-to-end test completed in
+4.38 seconds with HTTP 200, CONFIRMED,
+and exit code 0.
+
+## Live Submission Results
+
+| Dealership | Result |
+|---|---|
+| Oakbrook Toyota | UNCONFIRMED - HTTP 200 |
+| Berwyn Kia | UNCONFIRMED - click exception |
+| Marino Chevrolet | CAPTCHA validation failed |
+| BMW of Elmhurst | BLOCKED - HTTP 403 |
+| Mercedes-Benz | Not submitted - consent review |
+
+Three live submission attempts were performed.
+No live receipt has been independently confirmed.
+
+Duplicate submission prevention is implemented.
+CAPTCHA and access restrictions are respected.
